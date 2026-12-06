@@ -1,19 +1,30 @@
 import { NextResponse } from 'next/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { createServerSupabase } from '@/lib/supabase-server'
+import { isSameOrigin } from '@/lib/same-origin'
 
 export async function POST(req: Request) {
   try {
+    if (!isSameOrigin(req)) {
+      return NextResponse.json({ error: 'Solicitud no permitida' }, { status: 403 })
+    }
+
     const { email, password, full_name, role, branch_id, permissions } = await req.json()
 
     if (!email || !password || !full_name) {
       return NextResponse.json({ error: 'Faltan datos obligatorios' }, { status: 400 })
     }
+    if (typeof password !== 'string' || typeof full_name !== 'string' || typeof branch_id !== 'string') {
+      return NextResponse.json({ error: 'Datos inválidos' }, { status: 400 })
+    }
+    if (full_name.length > 100) {
+      return NextResponse.json({ error: 'El nombre es demasiado largo' }, { status: 400 })
+    }
     if (!branch_id) {
       return NextResponse.json({ error: 'Tenés que asignar una sucursal al empleado' }, { status: 400 })
     }
-    if (password.length < 6) {
-      return NextResponse.json({ error: 'La contraseña debe tener al menos 6 caracteres' }, { status: 400 })
+    if (password.length < 8 || password.length > 72) {
+      return NextResponse.json({ error: 'La contraseña debe tener entre 8 y 72 caracteres' }, { status: 400 })
     }
     // Un dueño solo puede crear gerentes o vendedores (nunca otro "owner")
     if (!['manager', 'seller'].includes(role)) {
@@ -115,6 +126,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ success: true })
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || 'Error desconocido' }, { status: 500 })
+    console.error('employees/create:', err)
+    return NextResponse.json({ error: 'Error inesperado' }, { status: 500 })
   }
 }
