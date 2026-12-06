@@ -1,12 +1,17 @@
 import { NextResponse } from 'next/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { createServerSupabase } from '@/lib/supabase-server'
+import { isSameOrigin } from '@/lib/same-origin'
 
 export async function POST(req: Request) {
   try {
+    if (!isSameOrigin(req)) {
+      return NextResponse.json({ error: 'Solicitud no permitida' }, { status: 403 })
+    }
+
     const { submission_id, action } = await req.json()
 
-    if (!submission_id || !['approve', 'reject'].includes(action)) {
+    if (!submission_id || typeof submission_id !== 'string' || !['approve', 'reject'].includes(action)) {
       return NextResponse.json({ error: 'Datos inválidos' }, { status: 400 })
     }
 
@@ -24,43 +29,61 @@ export async function POST(req: Request) {
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     )
 
-    const { data: submission, error: subError } = await admin
-      .from('payment_submissions').select('*').eq('id', submission_id).single()
+    // Reclamo atómico: solo una petición puede pasar el comprobante de "pending"
+    // a su nuevo estado. Si dos admins (o dos clics) llegan a la vez, la segunda
+    // no encuentra nada y se rechaza, así no se extiende la suscripción dos veces.
+    const newStatus = action === 'approve' ? 'approved' : 'rejected'
+    const { data: claimed, error: claimError } = await admin
+      .from('payment_submissions')
+      .update({ status: newStatus, reviewed_at: new Date().toISOString(), reviewed_by: user.id })
+      .eq('id', submission_id)
+      .eq('status', 'pending')
+      .select('id, business_id, plan')
+      .maybeSingle()
 
-    if (subError || !submission) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 })
-    if (submission.status !== 'pending') return NextResponse.json({ error: 'Este comprobante ya fue revisado' }, { status: 400 })
+    if (claimError) {
+      console.error('subscriptions/review claim:', claimError)
+      return NextResponse.json({ error: 'Error inesperado' }, { status: 500 })
+    }
+    if (!claimed) {
+      return NextResponse.json({ error: 'Este comprobante no existe o ya fue revisado' }, { status: 400 })
+    }
 
     if (action === 'reject') {
-      await admin.from('payment_submissions').update({
-        status: 'rejected', reviewed_at: new Date().toISOString(), reviewed_by: user.id,
-      }).eq('id', submission_id)
       return NextResponse.json({ ok: true })
     }
 
     // Aprobar: extender el período desde hoy (o desde el vencimiento actual si todavía no vence)
     const { data: currentSub } = await admin
-      .from('subscriptions').select('current_period_end').eq('business_id', submission.business_id).single()
+      .from('subscriptions').select('current_period_end').eq('business_id', claimed.business_id).single()
 
     const now = new Date()
     const base = currentSub?.current_period_end && new Date(currentSub.current_period_end) > now
       ? new Date(currentSub.current_period_end)
       : now
 
-    const days = submission.plan === 'annual' ? 365 : 30
+    const days = claimed.plan === 'annual' ? 365 : 30
     const newPeriodEnd = new Date(base.getTime() + days * 86400000)
 
-    await admin.from('subscriptions').update({
-      plan: submission.plan,
+    const { error: subUpdateError } = await admin.from('subscriptions').update({
+      plan: claimed.plan,
       current_period_end: newPeriodEnd.toISOString(),
       updated_at: new Date().toISOString(),
-    }).eq('business_id', submission.business_id)
+    }).eq('business_id', claimed.business_id)
 
-    await admin.from('payment_submissions').update({
-      status: 'approved', reviewed_at: new Date().toISOString(), reviewed_by: user.id,
-    }).eq('id', submission_id)
+    if (subUpdateError) {
+      // Si no se pudo extender la suscripción, el comprobante vuelve a pendiente
+      // para poder reintentar sin perder el registro.
+      await admin.from('payment_submissions')
+        .update({ status: 'pending', reviewed_at: null, reviewed_by: null })
+        .eq('id', submission_id)
+      console.error('subscriptions/review update:', subUpdateError)
+      return NextResponse.json({ error: 'No se pudo actualizar la suscripción' }, { status: 500 })
+    }
 
     return NextResponse.json({ ok: true })
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || 'Error inesperado' }, { status: 500 })
+    console.error('subscriptions/review:', err)
+    return NextResponse.json({ error: 'Error inesperado' }, { status: 500 })
   }
 }
