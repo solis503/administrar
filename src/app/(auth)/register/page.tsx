@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase-client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { translations, type Lang } from '@/lib/i18n'
+import { LEGAL } from '@/lib/legal-config'
+import { LegalLinks } from '@/components/LegalLayout'
 
 function GoogleIcon() {
   return (
@@ -24,6 +26,7 @@ export default function RegisterPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
+  const [accepted, setAccepted] = useState(false)
   const [lang, setLang] = useState<Lang>('es')
   const router = useRouter()
   const supabase = createClient()
@@ -31,13 +34,14 @@ export default function RegisterPage() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!accepted) { setError('Tenés que aceptar los Términos y la Política de Privacidad para crear tu cuenta.'); return }
     setLoading(true)
     setError('')
 
     const { error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { business_name: businessName, phone } },
+      options: { data: { business_name: businessName, phone, terms_accepted_at: new Date().toISOString(), terms_version: LEGAL.version } },
     })
     if (error) {
       console.error('Error de registro:', error)
@@ -50,11 +54,12 @@ export default function RegisterPage() {
   }
 
   const handleGoogleRegister = async () => {
+    if (!accepted) { setError('Tenés que aceptar los Términos y la Política de Privacidad para continuar.'); return }
     setGoogleLoading(true)
     setError('')
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: { redirectTo: `${window.location.origin}/auth/callback?terms=${LEGAL.version}` },
     })
     if (error) {
       console.error('Error de registro con Google:', error)
@@ -82,6 +87,11 @@ export default function RegisterPage() {
         </div>
 
         {error && <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-4 text-sm">{error}</div>}
+
+        <label className="flex items-start gap-3 mb-5 text-sm text-gray-600 cursor-pointer">
+          <input type="checkbox" checked={accepted} onChange={e => setAccepted(e.target.checked)} className="mt-1 w-4 h-4 accent-blue-600" />
+          <span>Leí y acepto los <Link href="/legal/terminos" target="_blank" className="text-blue-600 font-semibold">Términos y Condiciones</Link> y la <Link href="/legal/privacidad" target="_blank" className="text-blue-600 font-semibold">Política de Privacidad</Link>.</span>
+        </label>
 
         <button
           onClick={handleGoogleRegister}
@@ -123,6 +133,7 @@ export default function RegisterPage() {
         <p className="text-center text-gray-500 mt-6 text-sm">
           {t.hasAccount} <Link href="/login" className="text-blue-600 font-bold">{t.signIn}</Link>
         </p>
+        <LegalLinks className="text-center text-gray-400 mt-4 text-xs" />
       </div>
     </div>
   )

@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase-client'
 import { useState, useEffect } from 'react'
 import { useBusiness } from '@/lib/business-context'
+import { LegalLinks } from '@/components/LegalLayout'
 
 export default function Sidebar({ userName, initialBusinessName, userRole, isPlatformAdmin = false, enableOpenOrders = false }: { userName: string; initialBusinessName: string; userRole: string; isPlatformAdmin?: boolean; enableOpenOrders?: boolean }) {
   const pathname = usePathname()
@@ -133,6 +134,7 @@ export default function Sidebar({ userName, initialBusinessName, userRole, isPla
             </div>
           </div>
           <button onClick={handleLogout} className="w-full flex items-center gap-2 px-3 py-2 text-red-600 hover:bg-red-50 rounded-xl transition text-sm"><span>🚪</span><span>Cerrar Sesión</span></button>
+          <LegalLinks className="text-center text-gray-400 mt-2 text-xs" />
         </div>
       </aside>
     </>

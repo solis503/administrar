@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase-client'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { translations, type Lang } from '@/lib/i18n'
+import { LEGAL } from '@/lib/legal-config'
 
 function GoogleIcon() {
   return (
@@ -67,7 +68,7 @@ function LoginForm() {
     setError('')
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: { redirectTo: `${window.location.origin}/auth/callback?terms=${LEGAL.version}` },
     })
     if (error) {
       setError(error.message)
@@ -133,6 +134,9 @@ function LoginForm() {
 
         <p className="text-center text-gray-500 mt-6 text-sm">
           {t.noAccount} <Link href="/register" className="text-blue-600 font-bold">{t.register}</Link>
+        </p>
+        <p className="text-center text-gray-400 mt-4 text-xs">
+          Al continuar aceptás los <Link href="/legal/terminos" className="underline">Términos</Link> y la <Link href="/legal/privacidad" className="underline">Privacidad</Link> · <Link href="/legal/cookies" className="underline">Cookies</Link>
         </p>
       </div>
     </div>

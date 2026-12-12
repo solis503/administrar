@@ -37,6 +37,15 @@ export async function GET(request: Request) {
     )
     const { error } = await supabase.auth.exchangeCodeForSession(code)
     if (!error) {
+      // Si viene del registro o login con Google, guardamos qué versión de los
+      // términos aceptó (solo la primera vez).
+      const terms = searchParams.get('terms')
+      if (terms && /^[0-9-]{10}$/.test(terms)) {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (user && !user.user_metadata?.terms_accepted_at) {
+          await supabase.auth.updateUser({ data: { terms_accepted_at: new Date().toISOString(), terms_version: terms } })
+        }
+      }
       return NextResponse.redirect(`${origin}${next}`)
     }
   }
