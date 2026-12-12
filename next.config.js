@@ -10,11 +10,11 @@ const securityHeaders = [
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
   // Siempre HTTPS
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
-  // Política de contenido en modo "solo reportar": no bloquea nada todavía, pero deja
-  // ver en la consola del navegador qué se bloquearía. Cuando esté limpia se cambia
-  // el nombre a 'Content-Security-Policy' para que sea obligatoria.
+  // Política de contenido obligatoria: el navegador solo carga scripts, estilos e
+  // imágenes de la propia app y de Supabase, y solo se conecta a esos sitios. Si
+  // alguien lograra meter código, no podría mandar datos a otro servidor.
   {
-    key: 'Content-Security-Policy-Report-Only',
+    key: 'Content-Security-Policy',
     value: [
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline'",
