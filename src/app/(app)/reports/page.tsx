@@ -7,18 +7,13 @@ import { useBusiness } from '@/lib/business-context'
 import { getProductCostMap, calculateCOGS } from '@/lib/cogs'
 import SaleDetailModal from '@/components/SaleDetailModal'
 import { escapeHtml as esc } from '@/lib/escape-html'
+import {
+  businessTimeZone, todayKey, dateKeyInZone, addDaysToKey, mondayKey, firstOfMonthKey,
+  startOfDayInZone, endOfDayInZone, formatKey, formatDateTime,
+} from '@/lib/business-time'
 
 type Period = 'today' | 'week' | 'month' | 'custom'
 const STREAK_THRESHOLD = 4 // días con ventas que hay que registrar en la semana para mantener la racha
-
-// Clave de fecha en HORA LOCAL del dispositivo (no UTC), para que una venta de la
-// noche no se cuente como si fuera del día siguiente.
-const dateKey = (d: Date) => {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
 
 export default function ReportsPage() {
   const [period, setPeriod] = useState<Period>('week')
@@ -40,6 +35,12 @@ export default function ReportsPage() {
   const { business, isOwner, loading: businessLoading } = useBusiness()
   const { selectedBranchId, branches } = useBranch()
 
+  // Todas las fechas se calculan en la zona horaria del negocio (El Salvador por defecto),
+  // no en la del dispositivo. Así la computadora y el teléfono ven el mismo "hoy",
+  // y una venta de la noche no se cuenta como si fuera del día siguiente.
+  const tz = businessTimeZone(business)
+  const dateKey = (d: Date) => dateKeyInZone(d, tz)
+
   useEffect(() => {
     if (business) loadData()
     else if (!businessLoading) setLoading(false)
@@ -50,21 +51,24 @@ export default function ReportsPage() {
   }, [business, selectedBranchId])
 
   const getDateRange = () => {
-    const now = new Date()
-    let since: Date
-    let until: Date = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
+    const today = todayKey(tz)
+    let sinceKey = today
+    let untilKey = today
 
-    if (period === 'today') {
-      since = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-    } else if (period === 'week') {
-      since = new Date(now.getTime() - 7 * 86400000)
+    if (period === 'week') {
+      sinceKey = addDaysToKey(today, -7)
     } else if (period === 'month') {
-      since = new Date(now.getFullYear(), now.getMonth(), 1)
-    } else {
-      since = customFrom ? new Date(customFrom + 'T00:00:00') : new Date(now.getFullYear(), now.getMonth(), now.getDate())
-      until = customTo ? new Date(customTo + 'T23:59:59.999') : new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
+      sinceKey = firstOfMonthKey(today)
+    } else if (period === 'custom') {
+      sinceKey = customFrom || today
+      untilKey = customTo || today
     }
-    return { since, until }
+    return {
+      since: startOfDayInZone(sinceKey, tz),
+      until: endOfDayInZone(untilKey, tz),
+      sinceKey,
+      untilKey,
+    }
   }
 
   const loadData = async () => {
@@ -120,19 +124,9 @@ export default function ReportsPage() {
   }
 
   // ---------- Racha semanal (independiente del período elegido arriba) ----------
-  const mondayOf = (d: Date) => {
-    const x = new Date(d)
-    const day = x.getDay()
-    const diff = day === 0 ? -6 : 1 - day
-    x.setDate(x.getDate() + diff)
-    x.setHours(0, 0, 0, 0)
-    return x
-  }
-
   const loadStreak = async () => {
     if (!business) return
-    const since = new Date()
-    since.setDate(since.getDate() - 7 * 30) // ~30 semanas hacia atrás alcanza de sobra
+    const since = startOfDayInZone(addDaysToKey(todayKey(tz), -7 * 30), tz) // ~30 semanas hacia atrás alcanza de sobra
 
     let q = supabase.from('sales').select('created_at').eq('business_id', business.id).eq('status', 'completada').gte('created_at', since.toISOString())
     if (selectedBranchId) q = q.eq('branch_id', selectedBranchId)
@@ -140,31 +134,27 @@ export default function ReportsPage() {
 
     const activeDates = new Set((data || []).map((s: any) => dateKey(new Date(s.created_at))))
 
-    const today = new Date()
-    const currentMonday = mondayOf(today)
+    const today = todayKey(tz)
+    const currentMonday = mondayKey(today)
 
     const curDays: boolean[] = []
     for (let i = 0; i < 7; i++) {
-      const d = new Date(currentMonday)
-      d.setDate(d.getDate() + i)
-      curDays.push(d <= today && activeDates.has(dateKey(d)))
+      const k = addDaysToKey(currentMonday, i)
+      curDays.push(k <= today && activeDates.has(k))
     }
     setCurrentWeekDays(curDays)
     const currentWeekActiveDays = curDays.filter(Boolean).length
 
     let streak = 0
-    const weekStart = new Date(currentMonday)
-    weekStart.setDate(weekStart.getDate() - 7)
+    let weekStart = addDaysToKey(currentMonday, -7)
     for (let w = 0; w < 52; w++) {
       let activeDays = 0
       for (let i = 0; i < 7; i++) {
-        const d = new Date(weekStart)
-        d.setDate(d.getDate() + i)
-        if (activeDates.has(dateKey(d))) activeDays++
+        if (activeDates.has(addDaysToKey(weekStart, i))) activeDays++
       }
       if (activeDays >= STREAK_THRESHOLD) {
         streak++
-        weekStart.setDate(weekStart.getDate() - 7)
+        weekStart = addDaysToKey(weekStart, -7)
       } else break
     }
     if (currentWeekActiveDays >= STREAK_THRESHOLD) streak++
@@ -182,7 +172,7 @@ export default function ReportsPage() {
   const branchNameMap: Record<string, string> = Object.fromEntries(branches.map((b: any) => [b.id, b.name]))
 
   // ---------- Desglose de ventas por día (para Semana / Mes / rango personalizado) ----------
-  const { since: rangeSince, until: rangeUntil } = getDateRange()
+  const { sinceKey: rangeSinceKey, untilKey: rangeUntilKey } = getDateRange()
   const dailyBreakdown = (() => {
     const map: Record<string, number> = {}
     activeSales.forEach(s => {
@@ -190,17 +180,14 @@ export default function ReportsPage() {
       map[key] = (map[key] || 0) + Number(s.total) - Number(s.refunded_total || 0)
     })
     const days: { key: string; label: string; total: number }[] = []
-    const cursor = new Date(rangeSince)
-    cursor.setHours(0, 0, 0, 0)
-    const end = new Date(rangeUntil)
-    while (cursor <= end) {
-      const key = dateKey(cursor)
+    let key = rangeSinceKey
+    while (key <= rangeUntilKey) {
       days.push({
         key,
-        label: cursor.toLocaleDateString('es', { weekday: 'short', day: '2-digit', month: 'short' }),
+        label: formatKey(key, { weekday: 'short', day: '2-digit', month: 'short' }),
         total: map[key] || 0,
       })
-      cursor.setDate(cursor.getDate() + 1)
+      key = addDaysToKey(key, 1)
     }
     return days
   })()
@@ -257,16 +244,13 @@ export default function ReportsPage() {
   }
 
   // Últimos días para la franja tipo "27 · 28 · 29 · 30 ago"
-  const dayStrip = Array.from({ length: 4 }, (_, i) => {
-    const d = new Date()
-    d.setDate(d.getDate() - (3 - i))
-    return d
-  })
-  const isDaySelected = (d: Date) => period === 'custom' && customFrom === dateKey(d) && customTo === dateKey(d)
-  const selectDay = (d: Date) => {
+  const todayStripKey = todayKey(tz)
+  const dayStrip = Array.from({ length: 4 }, (_, i) => addDaysToKey(todayStripKey, -(3 - i)))
+  const isDaySelected = (k: string) => period === 'custom' && customFrom === k && customTo === k
+  const selectDay = (k: string) => {
     setPeriod('custom')
-    setCustomFrom(dateKey(d))
-    setCustomTo(dateKey(d))
+    setCustomFrom(k)
+    setCustomTo(k)
     setShowDatePicker(false)
   }
 
@@ -276,7 +260,7 @@ export default function ReportsPage() {
   // ---------- Exportar a Excel (archivo .xlsx real, se descarga directo) ----------
   const exportExcel = () => {
     const rows = sales.map(s => ({
-      Fecha: new Date(s.created_at).toLocaleString('es'),
+      Fecha: formatDateTime(s.created_at, tz),
       'Qué se vendió': saleSummaryMap[s.id] || '',
       Total: Number(s.total),
       Método: s.payment_method,
@@ -297,7 +281,7 @@ export default function ReportsPage() {
 
     const wsDetalle = XLSX.utils.json_to_sheet(
       saleItemsDetail.map(it => ({
-        'Fecha y hora': new Date(it.date).toLocaleString('es'),
+        'Fecha y hora': formatDateTime(it.date, tz),
         Producto: it.name,
         Cantidad: it.qty,
         'Precio Unitario': it.unitPrice,
@@ -309,8 +293,8 @@ export default function ReportsPage() {
     const wsTurnos = XLSX.utils.json_to_sheet(
       shifts.map(sh => ({
         Sucursal: branchNameMap[sh.branch_id] || '—',
-        Apertura: new Date(sh.opened_at).toLocaleString('es'),
-        Cierre: sh.closed_at ? new Date(sh.closed_at).toLocaleString('es') : '—',
+        Apertura: formatDateTime(sh.opened_at, tz),
+        Cierre: sh.closed_at ? formatDateTime(sh.closed_at, tz) : '—',
         'Efectivo Inicial': Number(sh.opening_amount),
         Esperado: Number(sh.expected_amount || 0),
         Contado: Number(sh.closing_amount || 0),
@@ -349,7 +333,7 @@ export default function ReportsPage() {
       return
     }
     const rowsHtml = sales.map(s => `<tr>
-      <td>${new Date(s.created_at).toLocaleString('es')}</td>
+      <td>${formatDateTime(s.created_at, tz)}</td>
       <td>${esc(saleSummaryMap[s.id] || '')}</td>
       <td style="text-align:right">${esc(curr)}${Number(s.total).toFixed(2)}</td>
       <td>${esc(s.payment_method)}</td>
@@ -362,7 +346,7 @@ export default function ReportsPage() {
     </tr>`).join('')
 
     const detailRowsHtml = saleItemsDetail.map(it => `<tr>
-      <td>${new Date(it.date).toLocaleString('es')}</td>
+      <td>${formatDateTime(it.date, tz)}</td>
       <td>${esc(it.name)}</td>
       <td style="text-align:right">${it.qty}</td>
       <td style="text-align:right">${esc(curr)}${it.unitPrice.toFixed(2)}</td>
@@ -371,8 +355,8 @@ export default function ReportsPage() {
 
     const shiftsRowsHtml = shifts.map(sh => `<tr>
       <td>${esc(branchNameMap[sh.branch_id] || '—')}</td>
-      <td>${new Date(sh.opened_at).toLocaleString('es')}</td>
-      <td>${sh.closed_at ? new Date(sh.closed_at).toLocaleString('es') : '—'}</td>
+      <td>${formatDateTime(sh.opened_at, tz)}</td>
+      <td>${sh.closed_at ? formatDateTime(sh.closed_at, tz) : '—'}</td>
       <td style="text-align:right">${esc(curr)}${Number(sh.opening_amount).toFixed(2)}</td>
       <td style="text-align:right">${esc(curr)}${Number(sh.expected_amount || 0).toFixed(2)}</td>
       <td style="text-align:right">${esc(curr)}${Number(sh.closing_amount || 0).toFixed(2)}</td>
@@ -445,7 +429,7 @@ export default function ReportsPage() {
               onClick={() => selectDay(d)}
               className={`flex-shrink-0 px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap ${selected ? 'bg-white text-primary-700' : 'text-white/90 hover:bg-white/10'}`}
             >
-              {d.toLocaleDateString('es', { day: '2-digit', month: 'short' })}{isToday && !selected ? ' · Hoy' : ''}
+              {formatKey(d, { day: '2-digit', month: 'short' })}{isToday && !selected ? ' · Hoy' : ''}
             </button>
           )
         })}
@@ -594,7 +578,7 @@ export default function ReportsPage() {
                       return (
                         <tr key={sh.id} className="hover:bg-gray-50">
                           <td className="px-3 py-2">{branchNameMap[sh.branch_id] || '—'}</td>
-                          <td className="px-3 py-2">{sh.closed_at ? new Date(sh.closed_at).toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                          <td className="px-3 py-2">{sh.closed_at ? formatDateTime(sh.closed_at, tz, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
                           <td className="px-3 py-2">{curr}{Number(sh.opening_amount).toFixed(2)}</td>
                           <td className="px-3 py-2">{curr}{Number(sh.expected_amount || 0).toFixed(2)}</td>
                           <td className="px-3 py-2">{curr}{Number(sh.closing_amount || 0).toFixed(2)}</td>
@@ -684,7 +668,7 @@ export default function ReportsPage() {
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-sm truncate">{saleSummaryMap[s.id]}</p>
                     <p className="text-xs text-gray-500">
-                      {paymentLabel[s.payment_method] || s.payment_method} · {new Date(s.created_at).toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                      {paymentLabel[s.payment_method] || s.payment_method} · {formatDateTime(s.created_at, tz, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                     </p>
                   </div>
                   <div className="text-right flex-shrink-0">

@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase-client'
 import { useBranch } from '@/lib/branch-context'
 import { useBusiness } from '@/lib/business-context'
+import { businessTimeZone, formatDate } from '@/lib/business-time'
 
 export default function ExpensesPage() {
   const [expenses, setExpenses] = useState<any[]>([])
@@ -90,7 +91,7 @@ export default function ExpensesPage() {
             <tbody className="divide-y">
               {expenses.map(e => (
                 <tr key={e.id} className="hover:bg-gray-50">
-                  <td className="px-4 py-3 text-sm">{new Date(e.created_at).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })}</td>
+                  <td className="px-4 py-3 text-sm">{formatDate(e.created_at, businessTimeZone(business), { day: 'numeric', month: 'short', year: 'numeric' })}</td>
                   <td className="px-4 py-3 text-sm font-medium">{e.concept}</td>
                   <td className="px-4 py-3"><span className="px-2 py-0.5 bg-gray-100 rounded text-xs">{e.category}</span></td>
                   <td className="px-4 py-3 text-sm font-bold text-red-600">{curr}{Number(e.amount).toFixed(2)}</td>

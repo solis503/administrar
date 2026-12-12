@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase-client'
 import { useBranch } from '@/lib/branch-context'
 import { useBusiness } from '@/lib/business-context'
 import { getProductCostMap, calculateCOGS } from '@/lib/cogs'
+import { businessTimeZone, todayKey, startOfDayInZone, formatTime, formatDateTime } from '@/lib/business-time'
 
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true)
@@ -27,8 +28,9 @@ export default function DashboardPage() {
     if (!business || !userId) return
     setLoading(true)
 
-    const now = new Date()
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()
+    // "Hoy" según la hora del negocio (El Salvador por defecto), no la del dispositivo
+    const tz = businessTimeZone(business)
+    const startOfDay = startOfDayInZone(todayKey(tz), tz).toISOString()
 
     let salesQuery = supabase.from('sales').select('*').eq('business_id', business.id).gte('created_at', startOfDay)
     let expensesQuery = supabase.from('expenses').select('*').eq('business_id', business.id).gte('created_at', startOfDay)
@@ -77,6 +79,7 @@ export default function DashboardPage() {
   }
 
   const currency = business?.currency_symbol || '$'
+  const tz = businessTimeZone(business)
   const totalVentasHoy = salesToday.reduce((sum, s) => sum + Number(s.total || 0) - Number(s.refunded_total || 0), 0)
   const totalGastosHoy = expensesToday.reduce((sum, e) => sum + Number(e.amount || 0), 0)
   const ganancia = totalVentasHoy - cogsToday - totalGastosHoy
@@ -115,7 +118,7 @@ export default function DashboardPage() {
               <div key={i} className="p-4 flex justify-between items-center">
                 <div>
                   <span className="font-medium text-sm">{entry.name}</span>
-                  <p className="text-xs text-gray-400">{new Date(entry.time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}</p>
+                  <p className="text-xs text-gray-400">{formatTime(entry.time, tz)}</p>
                 </div>
                 <span className="px-3 py-1 rounded-full text-sm font-bold bg-primary-100 text-primary-700">x{entry.qty}</span>
               </div>
@@ -177,7 +180,7 @@ export default function DashboardPage() {
                   <p className="text-xs text-gray-400">{s.payment_method || 'N/A'}</p>
                 </div>
                 <span className="text-xs text-gray-400">
-                  {new Date(s.created_at).toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  {formatDateTime(s.created_at, tz, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                 </span>
               </div>
             ))}

@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase-client'
 import { useBranch } from '@/lib/branch-context'
 import { useBusiness } from '@/lib/business-context'
+import { businessTimeZone, formatTime } from '@/lib/business-time'
 
 export default function PedidosPage() {
   const [orders, setOrders] = useState<any[]>([])
@@ -206,8 +207,8 @@ export default function PedidosPage() {
                   {!selectedBranchId && <p className="text-xs text-gray-400">{branches[o.branch_id] || ''}</p>}
                 </div>
                 <span className="text-xs text-gray-400">
-                  {new Date(o.created_at).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}
-                  {o.pickup_time && <> · Recoger {new Date(o.pickup_time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}</>}
+                  {formatTime(o.created_at, businessTimeZone(business))}
+                  {o.pickup_time && <> · Recoger {formatTime(o.pickup_time, businessTimeZone(business))}</>}
                 </span>
               </div>
               <div className="space-y-0.5 mb-2 text-sm text-gray-600">

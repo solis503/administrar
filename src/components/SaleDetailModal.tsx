@@ -1,6 +1,8 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase-client'
+import { useBusiness } from '@/lib/business-context'
+import { businessTimeZone, formatDateTime } from '@/lib/business-time'
 
 export default function SaleDetailModal({
   sale,
@@ -15,6 +17,8 @@ export default function SaleDetailModal({
   onClose: () => void
   onChanged: () => void
 }) {
+  const { business } = useBusiness()
+  const tz = businessTimeZone(business)
   const [items, setItems] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [returnQty, setReturnQty] = useState<Record<string, string>>({})
@@ -167,7 +171,7 @@ export default function SaleDetailModal({
           <div>
             <h2 className="text-xl font-bold">🧾 Venta</h2>
             <p className="text-sm text-gray-500">
-              {new Date(sale.created_at).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+              {formatDateTime(sale.created_at, tz, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
             </p>
           </div>
           <span className={`px-2 py-1 rounded-full text-xs font-bold ${sale.status === 'anulada' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
