@@ -9,7 +9,7 @@ export const LEGAL = {
   taxId: '',
   address: 'Atiquizaya, Ahuachapán, El Salvador',
   // Correo donde la gente ejerce sus derechos y hace reclamos. Tiene que recibir correo de verdad.
-  contactEmail: 'soporte@flowstock.blog',
+  contactEmail: 'sedgaralexander36@gmail.com',
   jurisdiction: 'Ahuachapán',
   // Al cambiar el texto de los términos o la privacidad, subí la versión y la fecha.
   version: '2026-12-12',
