@@ -12,7 +12,9 @@ export default function ClientsPage() {
   const [adjustPoints, setAdjustPoints] = useState('')
   const [savingAdjust, setSavingAdjust] = useState(false)
   const supabase = createClient()
-  const { business, loading: businessLoading } = useBusiness()
+  const { business, loading: businessLoading, isOwner, role } = useBusiness()
+  // Solo el dueño o un gerente pueden ajustar puntos a mano (la base de datos también lo exige)
+  const canAdjustPoints = isOwner || role === 'manager'
 
   useEffect(() => {
     if (business) loadData()
@@ -50,8 +52,12 @@ export default function ClientsPage() {
     if (!adjusting) return
     setSavingAdjust(true)
     const newPoints = Math.max(0, parseInt(adjustPoints) || 0)
-    await supabase.from('clients').update({ loyalty_points: newPoints }).eq('id', adjusting.id)
+    const { error } = await supabase.from('clients').update({ loyalty_points: newPoints }).eq('id', adjusting.id)
     setSavingAdjust(false)
+    if (error) {
+      alert('No se pudieron ajustar los puntos: ' + error.message)
+      return
+    }
     setAdjusting(null)
     loadData()
   }
@@ -88,9 +94,15 @@ export default function ClientsPage() {
                   <td className="px-4 py-3"><div className="font-medium">{c.name}</div><div className="text-xs text-gray-400">{c.email}</div></td>
                   <td className="px-4 py-3 text-sm">{c.phone || '-'}</td>
                   <td className="px-4 py-3">
-                    <button onClick={() => openAdjust(c)} className="px-2 py-1 bg-yellow-100 text-yellow-700 rounded-full text-xs font-bold hover:bg-yellow-200">
-                      ⭐ {c.loyalty_points || 0}
-                    </button>
+                    {canAdjustPoints ? (
+                      <button onClick={() => openAdjust(c)} className="px-2 py-1 bg-yellow-100 text-yellow-700 rounded-full text-xs font-bold hover:bg-yellow-200">
+                        ⭐ {c.loyalty_points || 0}
+                      </button>
+                    ) : (
+                      <span className="px-2 py-1 bg-yellow-50 text-yellow-700 rounded-full text-xs font-bold">
+                        ⭐ {c.loyalty_points || 0}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3"><span className={`font-semibold ${Number(c.credit_balance || 0) > 0 ? 'text-red-600' : 'text-gray-600'}`}>{curr}{Number(c.credit_balance || 0).toFixed(2)}</span></td>
                   <td className="px-4 py-3 text-sm font-semibold">{curr}{Number(c.total_spent || 0).toFixed(2)}</td>

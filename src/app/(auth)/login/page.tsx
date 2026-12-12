@@ -94,9 +94,11 @@ function LoginForm() {
           <p className="text-gray-500 mt-1 text-sm">{t.tagline}</p>
         </div>
 
+        {/* El texto del enlace (?error=...) nunca se muestra tal cual: alguien podría
+            mandar un enlace con un mensaje falso. Solo mostramos un aviso fijo. */}
         {(error || searchParams.get('error')) && (
           <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-4 text-sm">
-            {error || searchParams.get('error')}
+            {error || 'No se pudo iniciar sesión. Intentá de nuevo.'}
           </div>
         )}
 

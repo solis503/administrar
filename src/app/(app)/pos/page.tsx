@@ -300,20 +300,9 @@ export default function POSPage() {
 
       if (saleErr || !sale) throw new Error(saleErr?.message || 'No se pudo registrar la venta')
 
-      // Si el programa de lealtad está activado y la venta tiene cliente, le sumamos los puntos
-      if (business.enable_loyalty_program && selectedClientId) {
-        const rate = Number(business.loyalty_points_rate ?? 10)
-        if (rate > 0) {
-          const { data: client } = await supabase.from('clients').select('loyalty_points, total_spent').eq('id', selectedClientId).single()
-          if (client) {
-            const earnedPoints = Math.round(total * rate)
-            await supabase.from('clients').update({
-              loyalty_points: Number(client.loyalty_points || 0) + earnedPoints,
-              total_spent: Number(client.total_spent || 0) + total,
-            }).eq('id', selectedClientId)
-          }
-        }
-      }
+      // Los puntos de lealtad y el total comprado del cliente los suma la base de
+      // datos al guardar la venta (y los resta si se anula, se borra o hay
+      // devolución). Así nadie puede cambiar los puntos desde el navegador.
 
       // Mandamos los pagos y las líneas del carrito en paralelo (en vez de uno por uno) para que sea más rápido
       const paymentInserts = payments.map(p =>
